@@ -1,0 +1,18 @@
+# --- R específicos ---
+.Rhistory
+.RData
+.Ruserdata
+.Rproj.user/
+
+# --- Salidas de RMarkdown ---
+# Se recomienda generar el HTML localmente y no subirlo si pesa mucho
+*.html
+*.pdf
+*.docx
+
+# --- Archivos de Datos ---
+combinacionene.csv
+
+# --- Sistema ---
+.DS_Store
+Thumbs.db

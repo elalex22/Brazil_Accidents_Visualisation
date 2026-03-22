@@ -1,0 +1,300 @@
+---
+title: "proyecto_accidentes_brasil"
+author: "Alejandro Navarro"
+date: "`r Sys.Date()`"
+output: html_document
+---
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(plotly)
+library(crosstalk)
+library(lubridate)
+library(bs4Dash)
+```
+
+
+```{r}
+data <- read.csv("combinacionene.csv", sep = ",")
+data$date <- as.Date(data$inverse_data)
+
+```
+```{r}
+#datos agregados por estado
+datos_agregados<-data %>% group_by(state) %>% summarise(muertos = sum(deaths), heridos = sum(total_injured),densidad=first(Demographic.Density),poblacion=first(Population),vehiculos=mean(vehicles_involved),accidentes=n(),latitud=first(Latitude),longitud=first(Longitude),gdp=first(GDP.rate), name=first(State))
+datos_agregados
+```
+
+
+Análisis de Mortalidad y Población
+```{r}
+graf7 <- datos_agregados %>%
+  plot_ly() %>%
+  add_markers(
+    x = ~log(poblacion),
+    y = ~log(muertos),
+    size = ~accidentes, 
+    color = ~state,
+    colors = "Set1", 
+    hoverinfo = "text",
+    text = ~paste(
+      "<b>Estado:</b> ", state,
+      "<br><b>Población:</b> ", poblacion,
+      "<br><b>Muertos:</b> ", muertos,
+      "<br><b>Accidentes:</b> ", accidentes
+    )
+  ) %>%
+  layout(
+    title = list(
+      text = "Relación entre población y muertos por estado",
+      font = list(size = 18, color = "black", family = "Arial")
+    ),
+    xaxis = list(
+      title = list(text = "Log(Población)", font = list(size = 14)),
+      gridcolor = "lightgray"
+    ),
+    yaxis = list(
+      title = list(text = "Log(Muertos)", font = list(size = 14)),
+      gridcolor = "lightgray"
+    ),
+    plot_bgcolor = "rgba(240,240,240,0.5)", 
+    paper_bgcolor = "rgba(255,255,255,1)"  
+  )%>% hide_legend()
+
+graf7
+```
+
+
+Causas Principales de Accidentes
+```{r}
+top_5_causes <- data %>%
+  count(cause_of_accident, sort = TRUE) %>%
+  slice_head(n = 5) %>%
+  pull(cause_of_accident)
+
+
+filtered_data <- data %>%
+  filter(cause_of_accident %in% top_5_causes)
+graf5<-ggplot(filtered_data, aes(x = state, fill = cause_of_accident)) +
+  geom_bar(position = "stack") +
+  labs(x = "Estado", y = "Número de accidentes", title = "Accidentes por Estado y su Causa") +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
+    plot.title = element_text(hjust = 0.5) 
+  )
+graf5
+
+```
+
+Distribución Geográfica Interactiva```{r}
+```{r}
+graf5 <- ggplot(filtered_data, aes(x = state, fill = cause_of_accident)) +
+  geom_bar(position = "stack") +
+  labs(
+    x = "Estado", 
+    y = "Número de accidentes", 
+    title = "Accidentes por Estado y su Causa",
+    fill = "Causa del Accidente"  # Cambiar el título de la leyenda
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),
+    plot.title = element_text(hjust = 0.5),  # Centrar el título del gráfico
+    legend.title = element_text(size = 9, hjust = 0.7),  # Centrar el título de la leyenda
+    legend.text = element_text(size = 7),    # Tamaño de los elementos de la leyenda
+    legend.key.size = unit(0.6, "cm")        # Tamaño de las cajas de la leyenda
+  )
+
+graf5
+
+
+```
+
+
+Distribución Geográfica Interactiva
+```{r}
+summarised_data <- data %>%
+  group_by(city) %>%  
+  summarise(state=first(state), 
+      
+    involucrados= sum(people),
+    total_injured = sum(total_injured, na.rm = TRUE),  
+    total_deaths = sum(deaths, na.rm = TRUE),    
+    total_accidents = n(),
+    latitude=first(latitude),
+    longitude=first(longitude),                     
+    .groups = 'drop'                              
+  )
+
+```
+
+
+
+
+GRAFICO DEFINITIVO :
+
+```{r}
+shared_data <- SharedData$new(summarised_data)
+p1 <- plot_ly(shared_data, 
+        lon = ~longitude, lat = ~latitude,  
+        type = 'scattergeo', mode = 'markers',  
+        text = ~paste("City:", city, 
+                      "<br>Injured:", total_injured, 
+                      "<br>Deaths:", total_deaths),
+        marker = list(size = ~total_deaths / 4, 
+                      color = ~total_injured / 1000,   # Colorear según heridos
+                      colorscale = 'Viridis', 
+                      colorbar = list(title = "Total Injured",
+                                      tickvals = c(0, 1000, 2000),  
+                                      ticktext = c("0", "1000", "2000"),
+                                      cmin = 0,  
+                                      cmax = 1000)),
+        hoverinfo = "text") %>%
+  layout(
+    geo = list(
+      projection = list(type = "mercator"),  
+      showland = TRUE, 
+      landcolor = "rgb(243, 243, 243)", 
+      subunitwidth = 1, 
+      countrywidth = 1,
+      coastlinewidth = 1,
+      
+      lataxis = list(range = c(-35, 5)),  
+      lonaxis = list(range = c(-75, -35)),  
+      center = list(lat = -14.2350, lon = -51.9253)  
+    ),
+    title = list(
+      text = "Accidents in Brazil by City",
+     
+      x = 0.5, xref = "paper",  
+      font = list(size = 18)  
+    )
+  )
+
+
+widgets <- bscols(
+  widths = c(12),  # todo el ancho para los filtros
+  filter_select("city", "Select City", shared_data, ~city),
+  filter_slider("injured", "Injured Range", shared_data, ~total_injured),
+  filter_slider("deaths", "Deaths Range", shared_data, ~total_deaths, step = 10)
+)
+
+graf1<-bscols(
+  widths = c(3, 9),  
+  widgets,
+  p1
+)
+graf1
+```
+
+
+Analisis por Tipologia
+```{r}
+top_type <- data %>%
+  count(type_of_accident, sort = TRUE) %>%
+  slice_head(n = 5) %>%  # Top 5 accidentes
+  pull(type_of_accident)
+
+
+datos_filtrados <- data %>%
+  filter(type_of_accident %in% top_type)
+
+
+datos_contados <- datos_filtrados %>%
+  count(type_of_accident) %>%
+  rename(accidente_count = n)  
+
+
+datos_filtrados <- datos_filtrados %>%
+  left_join(datos_contados, by = "type_of_accident")
+
+
+graf2 <- plot_ly(datos_filtrados, y = ~people, alpha = 0.7) %>%
+  add_boxplot(
+    x = ~type_of_accident, 
+    color = ~type_of_accident,  
+    colors = "Set3", 
+    boxmean = TRUE,  
+    jitter = 0.5,  
+    pointpos = 0,  
+    hoverinfo = "text",
+    text = ~paste(
+      "<b>Tipo de accidente:</b> ", type_of_accident,
+      "<br><b>Mediana:</b> ", round(median(people), 2),
+      "<br><b>Máximo:</b> ", max(people),
+      "<br><b>Mínimo:</b> ", min(people),
+      "<br><b>Total de accidentes:</b> ", accidente_count
+    )
+  ) %>%
+  layout(
+    title = list(
+      text = "Número de personas involucradas por tipo de accidente",
+      font = list(size = 16)
+    ),
+    xaxis = list(title = "Tipo de accidente"),
+    yaxis = list(title = "Número de personas involucradas"),
+    boxmode = "group",  
+    plot_bgcolor = "rgba(240,240,240,0.5)",  
+    paper_bgcolor = "rgba(255,255,255,1)",
+    showlegend = FALSE  
+  )
+
+graf2
+```
+
+Temporalidad por Ciudades Top 10
+```{r}
+top_10_cities <- data %>%
+  count(city, name = "accidents") %>%
+  arrange(desc(accidents)) %>%
+  slice_head(n = 10) %>%
+  pull(city)
+
+
+data_with_hour <- data %>%
+  filter(city %in% top_10_cities) %>%
+  mutate(hour = hour(hms(hour))) %>%
+  count(city, hour, name = "accidents")
+
+
+shared_data <- SharedData$new(data_with_hour)
+
+
+p3 <- shared_data %>% plot_ly(
+  x = ~city, 
+  y = ~accidents, 
+  color = ~as.factor(hour),  
+  type = 'bar', 
+  hoverinfo = 'text',  
+  text = ~paste("Accidentes: ", accidents, "<br>Hora: ", hour),  
+  stackgroup = 'one',
+  showlegend = TRUE
+) %>%
+  layout(
+    title = "Accidentes por hora en Ciudades",
+    xaxis = list(title = "City"),
+    yaxis = list(title = "Number of Accidents"),
+    barmode = "stack",
+    legend = list(title = list(text = "Hour")),
+    showlegend = TRUE
+  )
+
+
+widgets2 <- bscols(
+  widths = c(12,12),
+  filter_select("city", "Select City", shared_data, ~city),
+  filter_slider("accidents", "Accidents", shared_data, ~accidents, step = 1, 
+                min = 0, max = max(data_with_hour$accidents))
+)
+
+
+graf3<-bscols(
+  widths = c(3,9),
+  widgets2,
+  p3
+)
+graf3
+
+```
